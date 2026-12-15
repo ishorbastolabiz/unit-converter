@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <!-- Makes the page fit nicely on phone screens -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Unit Converter</title>
+
+  <!-- ===================== CSS: how the page LOOKS ===================== -->
+  <style>
+    /* Count padding and borders as part of an element's width */
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      padding: 24px 16px;
+      /* These three lines center the card on the page */
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-family: system-ui, sans-serif;
+      color: #1d2b2a;
+      background: #e3eeeb;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 420px;
+      padding: 28px;
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+    }
+
+    h1 {
+      margin: 0 0 20px;
+      font-size: 1.5rem;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+
+    input,
+    select {
+      width: 100%;
+      padding: 10px 12px;
+      font: inherit; /* use the same font as the rest of the page */
+      color: inherit;
+      background: white;
+      border: 1px solid #7d908d;
+      border-radius: 8px;
+    }
+
+    /* A clear outline for whichever box is currently selected */
+    input:focus,
+    select:focus {
+      outline: 3px solid #8cc9bd;
+      border-color: #14695a;
+    }
+
+    .field {
+      margin-bottom: 18px;
+    }
+
+    /* Puts the "From" and "To" menus side by side */
+    .units {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    /* min-height saves space so the page doesn't jump when a message appears */
+    .message {
+      min-height: 1.4em;
+      margin: 6px 0 0;
+      font-size: 0.9rem;
+      color: #a3341f;
+    }
+
+    /* JavaScript adds this class to the input when the number isn't valid */
+    input.invalid {
+      border-color: #a3341f;
+    }
+
+    .result {
+      min-height: 64px;
+      padding: 18px;
+      font-size: 1.25rem;
+      font-weight: 600;
+      text-align: center;
+      overflow-wrap: anywhere; /* lets very long numbers wrap */
+      background: #e3eeeb;
+      border-radius: 8px;
+    }
+  </style>
+</head>
+
+<!-- ===================== HTML: what is ON the page ===================== -->
+<body>
+  <main class="card">
+    <h1>Unit Converter</h1>
+
+    <div class="field">
+      <label for="category">Category</label>
+      <!-- Each "value" matches a name in the "units" object in the JavaScript -->
+      <select id="category">
+        <option value="length">Length</option>
+        <option value="weight">Weight</option>
+        <option value="temperature">Temperature</option>
+      </select>
+    </div>
+
+    <div class="field units">
+      <div>
+        <label for="from-unit">From</label>
+        <!-- Empty on purpose: JavaScript fills in the options -->
+        <select id="from-unit"></select>
+      </div>
+      <div>
+        <label for="to-unit">To</label>
+        <select id="to-unit"></select>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="amount">Number to convert</label>
+      <!--
+        Why type="text" and not type="number"? With type="number", the browser
+        hides invalid text from JavaScript, so we couldn't tell "abc" apart
+        from an empty box.
+      -->
+      <input id="amount" type="text" value="1" autocomplete="off" aria-describedby="message">
+      <!-- role="status" makes screen readers read out changes to this text -->
+      <p id="message" class="message" role="status"></p>
+    </div>
+
+    <div id="result" class="result" role="status"></div>
+  </main>
+
+  <!-- ===================== JavaScript: what the page DOES ===================== -->
+  <script>
+    // ---------- STEP 1: The data ----------
+    // For length and weight, each number says how many BASE units are in one
+    // of that unit. The base unit for length is the meter, so a kilometer
+    // is 1000. The base unit for weight is the gram, so a kilogram is 1000.
+    //
+    // Temperature has no numbers because it needs formulas (see step 4).
+    const units = {
+      length: {
+        Millimeters: 0.001,
+        Centimeters: 0.01,
+        Meters: 1,
+        Kilometers: 1000,
+        Inches: 0.0254,
+        Feet: 0.3048,
+        Yards: 0.9144,
+        Miles: 1609.344
+      },
+      weight: {
+        Milligrams: 0.001,
+        Grams: 1,
+        Kilograms: 1000,
+        Ounces: 28.349523125,
+        Pounds: 453.59237,
+        Stones: 6350.29318
+      },
+      temperature: {
+        Celsius: null, // null means "no value here on purpose"
+        Fahrenheit: null,
+        Kelvin: null
+      }
+    };
+
+    // Which two units to show first when a category is picked: [from, to]
+    const startingUnits = {
+      length: ["Meters", "Feet"],
+      weight: ["Kilograms", "Pounds"],
+      temperature: ["Celsius", "Fahrenheit"]
+    };
+
+
+    // ---------- STEP 2: Find the elements on the page ----------
+    // getElementById finds an HTML element by its id="..." so we can use it.
+    const categorySelect = document.getElementById("category");
+    const fromSelect = document.getElementById("from-unit");
+    const toSelect = document.getElementById("to-unit");
+    const amountInput = document.getElementById("amount");
+    const messageText = document.getElementById("message");
+    const resultBox = document.getElementById("result");
+
+
+    // ---------- STEP 3: Fill the "From" and "To" menus ----------
+    function fillUnitMenus() {
+      const category = categorySelect.value; // for example "length"
+
+      // Remove the options left over from the previous category
+      fromSelect.innerHTML = "";
+      toSelect.innerHTML = "";
+
+      // Object.keys gives us a list of the names: ["Millimeters", ...]
+      // The loop runs once for each name and adds it to both menus.
+      for (const unitName of Object.keys(units[category])) {
+        fromSelect.add(new Option(unitName));
+        toSelect.add(new Option(unitName));
+      }
+
+      // Lists count from 0, so [0] is the first item and [1] is the second
+      fromSelect.value = startingUnits[category][0];
+      toSelect.value = startingUnits[category][1];
+    }
+
+
+    // ---------- STEP 4: The math ----------
+    // Length and weight: go from the first unit to the base unit, then from
+    // the base unit to the second one.
+    // Example, 2 kilometers to miles: 2 * 1000 = 2000 meters,
+    // then 2000 / 1609.344 = about 1.24 miles.
+    function convertWithBaseUnit(amount, category, from, to) {
+      const amountInBaseUnit = amount * units[category][from];
+      return amountInBaseUnit / units[category][to];
+    }
+
+    // Temperature: the same idea, with Celsius in the middle. Multiplying
+    // isn't enough here because the scales start at different points
+    // (0 Celsius is 32 Fahrenheit).
+    function convertTemperature(amount, from, to) {
+      // First, turn whatever we were given into Celsius
+      let celsius = amount; // "let" is for values that may change later
+      if (from === "Fahrenheit") {
+        celsius = (amount - 32) * 5 / 9;
+      } else if (from === "Kelvin") {
+        celsius = amount - 273.15;
+      }
+
+      // Then turn Celsius into the unit we want
+      if (to === "Fahrenheit") {
+        return celsius * 9 / 5 + 32;
+      } else if (to === "Kelvin") {
+        return celsius + 273.15;
+      }
+      return celsius;
+    }
+
+    // Computers make tiny rounding errors with decimals: in JavaScript,
+    // 0.1 + 0.2 gives 0.30000000000000004. Rounding tidies that up.
+    function formatNumber(number) {
+      return number.toLocaleString("en-US", {
+        maximumSignificantDigits: 8
+      });
+    }
+
+
+    // ---------- STEP 5: Read the input, then show a result or a message ----------
+    function updateResult() {
+      // .trim() removes any spaces before and after what was typed
+      const typedText = amountInput.value.trim();
+
+      // Start fresh by clearing anything shown last time
+      messageText.textContent = "";
+      resultBox.textContent = "";
+      amountInput.classList.remove("invalid");
+
+      // Empty box: ask for a number, but don't treat it as a mistake.
+      // "return" stops the function here.
+      if (typedText === "") {
+        resultBox.textContent = "Type a number to start";
+        return;
+      }
+
+      // Text from an input is always a string, even "5". Number() turns it
+      // into a real number, or into NaN ("Not a Number") if it can't.
+      const amount = Number(typedText);
+
+      // Number.isFinite is false for NaN and Infinity. The "!" means "not".
+      if (!Number.isFinite(amount)) {
+        messageText.textContent =
+          "Hmm, that doesn't look like a number. Try something like 12 or 3.5 (no commas).";
+        amountInput.classList.add("invalid");
+        return;
+      }
+
+      const category = categorySelect.value;
+      const from = fromSelect.value;
+      const to = toSelect.value;
+
+      let result;
+      if (category === "temperature") {
+        result = convertTemperature(amount, from, to);
+      } else {
+        result = convertWithBaseUnit(amount, category, from, to);
+      }
+
+      // Backticks let us drop values into text using ${...}
+      resultBox.textContent =
+        `${formatNumber(amount)} ${from} = ${formatNumber(result)} ${to}`;
+    }
+
+
+    // ---------- STEP 6: React to the user ----------
+    // addEventListener means "when this happens, run this function".
+    // The "input" event fires on every keystroke, so the result is live.
+    amountInput.addEventListener("input", updateResult);
+    fromSelect.addEventListener("change", updateResult);
+    toSelect.addEventListener("change", updateResult);
+
+    // A new category needs new menus first, and then a new result
+    categorySelect.addEventListener("change", function () {
+      fillUnitMenus();
+      updateResult();
+    });
+
+
+    // ---------- STEP 7: Start ----------
+    // Run both once so the page is ready as soon as it opens
+    fillUnitMenus();
+    updateResult();
+  </script>
+</body>
+</html>
